@@ -1,7 +1,7 @@
 <script setup>
-import HelloWorld from './components/HelloWorld.vue'
+import GameScene from './components/GameScene.vue'
 </script>
 
 <template>
-  <HelloWorld />
+  <GameScene />
 </template>
