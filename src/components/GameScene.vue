@@ -7,14 +7,19 @@ const container = ref(null)
 // Constantes del juego
 const LANE_WIDTH = 2
 const PLAYER_SIZE = 1
-const RUN_SPEED = 12          // unidades por segundo hacia -Z
-const LANE_CHANGE_SPEED = 10  // suavizado del cambio de carril
+const BASE_SPEED = 12          // velocidad inicial (unidades/segundo)
+const MAX_SPEED = 30           // velocidad máxima
+const SPEED_UP = 0.3           // cuánto aumenta la velocidad cada segundo
+const SPAWN_GAP = 8            // distancia recorrida entre obstáculos
+const SPAWN_AHEAD = 60         // a qué distancia delante aparecen los obstáculos
+const LANE_CHANGE_SPEED = 10
 const JUMP_FORCE = 8
 const GRAVITY = 20
 const GROUND_Y = PLAYER_SIZE / 2
 
 // Variables de Three.js
 let renderer, scene, camera, player, floor
+let obstacleGeo, obstacleMat
 let frameId
 let lastTime = 0
 
@@ -23,13 +28,19 @@ let lane = 0          // -1 izquierda, 0 centro, 1 derecha
 let velocityY = 0
 let onGround = true
 
+// Estado del juego
+let speed = BASE_SPEED
+let gameTime = 0
+let distanceSinceSpawn = 0
+const obstacles = []
+
 function init() {
   lastTime = performance.now()
 
   // Escena, fondo y niebla
   scene = new THREE.Scene()
   scene.background = new THREE.Color(0x87ceeb)
-  scene.fog = new THREE.Fog(0x87ceeb, 20, 60)
+  scene.fog = new THREE.Fog(0x87ceeb, 25, 80)
 
   // Cámara
   camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200)
@@ -46,13 +57,17 @@ function init() {
   scene.add(sun)
   scene.add(new THREE.AmbientLight(0xffffff, 0.5))
 
-  // Suelo (se mueve con el personaje para que parezca infinito)
+  // Suelo
   floor = new THREE.Mesh(
     new THREE.PlaneGeometry(LANE_WIDTH * 3, 300),
     new THREE.MeshStandardMaterial({ color: 0x555555 })
   )
   floor.rotation.x = -Math.PI / 2
   scene.add(floor)
+
+  // Material y geometría compartidos por todos los obstáculos
+  obstacleGeo = new THREE.BoxGeometry(PLAYER_SIZE, PLAYER_SIZE, PLAYER_SIZE)
+  obstacleMat = new THREE.MeshStandardMaterial({ color: 0xff4444 })
 
   // Personaje (de momento, un cubo)
   player = new THREE.Mesh(
@@ -77,21 +92,50 @@ function onKeyDown(e) {
     onGround = false
   }
 
-  // Evita que las teclas desplacen la página
   if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
     e.preventDefault()
   }
 }
 
-function update(dt) {
-  // 1. Avance automático hacia -Z
-  player.position.z -= RUN_SPEED * dt
+function spawnObstacle() {
+  const laneIndex = Math.floor(Math.random() * 3) - 1 // -1, 0 o 1
+  const mesh = new THREE.Mesh(obstacleGeo, obstacleMat)
+  mesh.position.set(laneIndex * LANE_WIDTH, PLAYER_SIZE / 2, player.position.z - SPAWN_AHEAD)
+  scene.add(mesh)
+  obstacles.push(mesh)
+}
 
-  // 2. Movimiento lateral suave hacia el carril objetivo
+function update(dt) {
+  // 1. Velocidad: aumenta con el tiempo de partida
+  gameTime += dt
+  speed = Math.min(MAX_SPEED, BASE_SPEED + gameTime * SPEED_UP)
+
+  // 2. Avance automático hacia -Z
+  const move = speed * dt
+  player.position.z -= move
+
+  // 3. Obstáculos según distancia recorrida (no por tiempo),
+  //    así cuando la velocidad sube aparecen más seguidos
+  distanceSinceSpawn += move
+  if (distanceSinceSpawn >= SPAWN_GAP) {
+    distanceSinceSpawn -= SPAWN_GAP
+    spawnObstacle()
+  }
+
+  // 4. Eliminar obstáculos que ya quedaron detrás del personaje
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const obstacle = obstacles[i]
+    if (obstacle.position.z > player.position.z + 5) {
+      scene.remove(obstacle)
+      obstacles.splice(i, 1)
+    }
+  }
+
+  // 5. Movimiento lateral suave hacia el carril objetivo
   const targetX = lane * LANE_WIDTH
   player.position.x += (targetX - player.position.x) * Math.min(1, LANE_CHANGE_SPEED * dt)
 
-  // 3. Salto con gravedad
+  // 6. Salto con gravedad
   velocityY -= GRAVITY * dt
   player.position.y += velocityY * dt
   if (player.position.y <= GROUND_Y) {
@@ -100,7 +144,7 @@ function update(dt) {
     onGround = true
   }
 
-  // 4. El suelo y la cámara siguen al personaje
+  // 7. Suelo y cámara siguen al personaje
   floor.position.set(0, 0, player.position.z - 140)
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
   camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
@@ -109,9 +153,8 @@ function update(dt) {
 function animate() {
   frameId = requestAnimationFrame(animate)
 
-  // Tiempo transcurrido desde el fotograma anterior, en segundos
   const now = performance.now()
-  const dt = Math.min((now - lastTime) / 1000, 0.05) // limita el salto si la ventana se bloquea
+  const dt = Math.min((now - lastTime) / 1000, 0.05)
   lastTime = now
 
   update(dt)
@@ -130,6 +173,12 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frameId)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('keydown', onKeyDown)
+
+  obstacles.forEach(o => scene.remove(o))
+  obstacles.length = 0
+  obstacleGeo.dispose()
+  obstacleMat.dispose()
+
   renderer.dispose()
   renderer.domElement.remove()
 })
