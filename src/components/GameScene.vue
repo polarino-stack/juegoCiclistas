@@ -1,6 +1,12 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import * as THREE from 'three'
+import {
+  LANE_WIDTH, PLAYER_SIZE, HITBOX, BASE_SPEED, MAX_SPEED, SPEED_UP,
+  SPAWN_GAP, SPAWN_AHEAD, LANE_CHANGE_SPEED, JUMP_FORCE, GRAVITY,
+  GROUND_Y, COIN_POINTS, COIN_CHANCE
+} from '../game/constants.js'
+import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
 const container = ref(null)
 const gameOver = ref(false)
@@ -9,23 +15,6 @@ const gameOver = ref(false)
 const score = ref(0)
 const coinsCollected = ref(0)
 const best = ref(0)
-
-// Constantes del juego
-const LANE_WIDTH = 2
-const PLAYER_SIZE = 1
-const HITBOX = PLAYER_SIZE * 0.8
-const BASE_SPEED = 12
-const MAX_SPEED = 30
-const SPEED_UP = 0.3
-const SPAWN_GAP = 8
-const SPAWN_AHEAD = 60
-const LANE_CHANGE_SPEED = 10
-const JUMP_FORCE = 8
-const GRAVITY = 20
-const GROUND_Y = PLAYER_SIZE / 2
-const COIN_POINTS = 10
-const COIN_CHANCE = 0.6        // probabilidad de que aparezca una moneda en cada tanda
-const RECORD_KEY = 'juego-three-record'
 
 // Variables de Three.js
 let renderer, scene, camera, player, floor
@@ -42,26 +31,9 @@ let onGround = true
 let speed = BASE_SPEED
 let gameTime = 0
 let distanceSinceSpawn = 0
-let scoreValue = 0             // puntuación exacta (la pantalla muestra la parte entera)
+let scoreValue = 0
 const obstacles = []
 const coins = []
-
-// ---------- Récord (localStorage) ----------
-function loadRecord() {
-  try {
-    return Number(localStorage.getItem(RECORD_KEY)) || 0
-  } catch {
-    return 0
-  }
-}
-
-function saveRecord(value) {
-  try {
-    localStorage.setItem(RECORD_KEY, String(value))
-  } catch {
-    // Si el navegador bloquea localStorage, simplemente no se guarda
-  }
-}
 
 // ---------- Inicialización ----------
 function init() {
@@ -146,7 +118,6 @@ function spawnObstacle() {
 
 function spawnCoin() {
   const mesh = new THREE.Mesh(coinGeo, coinMat)
-  // Se coloca a mitad de la distancia entre obstáculos
   mesh.position.set(randomLane() * LANE_WIDTH, 0.8, player.position.z - SPAWN_AHEAD + SPAWN_GAP / 2)
   scene.add(mesh)
   coins.push(mesh)
@@ -167,12 +138,12 @@ function update(dt) {
   gameTime += dt
   speed = Math.min(MAX_SPEED, BASE_SPEED + gameTime * SPEED_UP)
 
-  // 2. Avance automático y puntuación por distancia (1 punto por unidad)
+  // 2. Avance automático y puntuación por distancia
   const move = speed * dt
   player.position.z -= move
   scoreValue += move
 
-  // 3. Generación por distancia: obstáculos y, a veces, monedas
+  // 3. Generación por distancia
   distanceSinceSpawn += move
   if (distanceSinceSpawn >= SPAWN_GAP) {
     distanceSinceSpawn -= SPAWN_GAP
@@ -215,7 +186,7 @@ function update(dt) {
     onGround = true
   }
 
-  // 8. Colisión con obstáculos: fin de partida
+  // 8. Colisión con obstáculos
   for (const obstacle of obstacles) {
     if (collides(player.position, obstacle.position)) {
       endGame()
@@ -223,7 +194,7 @@ function update(dt) {
     }
   }
 
-  // 9. Actualizar la puntuación visible
+  // 9. Puntuación visible
   score.value = Math.floor(scoreValue)
 
   // 10. Suelo y cámara
