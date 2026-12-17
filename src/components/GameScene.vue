@@ -6,11 +6,23 @@ const container = ref(null)
 
 const LANE_WIDTH = 2
 const PLAYER_SIZE = 1
+const RUN_SPEED = 12 //unidades por segundo hacia Z
+const LANE_CHANGE_SPEED = 10 //suavidad del cambio de carril
+const JUMP_FORCE = 8
+const GRAVITY = 20
+const GROUND_Y = PLAYER_SIZE / 2
 
-let renderer, scene, camera, player
+let render, scene, camera, player, floor, clock
 let frameId
 
+//Estado del personaje
+let lane = 0
+let velocityY = 0
+let onGround = true
+
 function init() {
+  clock = new THREE.Clock()
+
   // Escena, fondo y niebla
   scene = new THREE.Scene()
   scene.background = new THREE.Color(0x87ceeb)
@@ -18,8 +30,6 @@ function init() {
 
   // Cámara detrás del personaje, mirando hacia el eje -Z
   camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200)
-  camera.position.set(0, 4, 8)
-  camera.lookAt(0, 0.5, -10)
 
   // Renderer
   renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -38,8 +48,8 @@ function init() {
     new THREE.PlaneGeometry(LANE_WIDTH * 3, 300),
     new THREE.MeshStandardMaterial({ color: 0x555555 })
   )
+
   floor.rotation.x = -Math.PI / 2
-  floor.position.z = -140
   scene.add(floor)
 
   // Personaje (de momento, un cubo)
@@ -51,7 +61,38 @@ function init() {
   scene.add(player)
 
   window.addEventListener('resize', onResize)
+  window.addEventListener('keydown', onKeyDown)
   animate()
+}
+
+function onKeyDown(e) {
+  if (e.code === 'ArrowLeft') {
+    lane = Math.max(-1, lane - 1)
+  } else if (e.code === 'ArrowRight') {
+    lane = Math.min(1, lane + 1)
+  } else if (e.code === 'Space' && onGround) {
+    velocityY = JUMP_FORCE
+    onGround = false
+  }
+
+  //Evita que las teclase desplacen la página
+  if(['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    e.preventDefault()
+  }
+}
+
+function update(dt) {
+  // 1. Avance automático hacia -Z
+  player.position.z -= RUN_SPEED * dt
+  if (player.position.y <= GROUND_Y) {
+    player.position.y = GROUND_Y
+    velocityY = 0
+    onGround = true
+  }
+
+  floor.position.set(0, 0, player.position.z - 140)
+  camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
+  camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
 }
 
 function animate() {
