@@ -2,19 +2,21 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import * as THREE from 'three'
 import {
-  LANE_WIDTH, PLAYER_SIZE, HITBOX, BASE_SPEED, MAX_SPEED, SPEED_UP,
-  SPAWN_GAP, SPAWN_AHEAD, LANE_CHANGE_SPEED, JUMP_FORCE, GRAVITY,
-  GROUND_Y, COIN_POINTS, COIN_CHANCE
+  LANE_WIDTH, PLAYER_SIZE, HITBOX, SPAWN_GAP, SPAWN_AHEAD, COIN_POINTS, COIN_CHANCE,
+  CAR_MAX_SPEED, CAR_ACCELERATION, CAR_BRAKE_FORCE, CAR_ROLLING_FRICTION,
+  CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED, ROAD_HALF_WIDTH
 } from '../game/constants.js'
 import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
+// Referencia al contenedor HTML donde se dibuja el canvas
 const container = ref(null)
 const gameOver = ref(false)
 
-// Marcadores que se muestran en pantalla
+// Marcadores visibles en pantalla
 const score = ref(0)
 const coinsCollected = ref(0)
 const best = ref(0)
+const displaySpeed = ref(0)
 
 // Variables de Three.js
 let renderer, scene, camera, player, floor
@@ -22,18 +24,23 @@ let obstacleGeo, obstacleMat, coinGeo, coinMat
 let frameId
 let lastTime = 0
 
-// Estado del personaje
-let lane = 0
-let velocityY = 0
-let onGround = true
+// Teclas pulsadas en este momento
+const keys = { up: false, down: false, left: false, right: false }
+// Traduce el código de cada tecla al nombre de nuestro control
+const KEY_MAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+
+// Estado del coche
+let speed = 0          // velocidad hacia delante (unidades por segundo)
+let lateralSpeed = 0   // velocidad hacia los lados (izquierda/derecha)
 
 // Estado del juego
-let speed = BASE_SPEED
-let gameTime = 0
 let distanceSinceSpawn = 0
-let scoreValue = 0
+let scoreValue = 0     // puntuación exacta; la pantalla muestra la parte entera
 const obstacles = []
 const coins = []
+
+// ---------- Récord ----------
+// (la lógica de localStorage está en useRecords.js)
 
 // ---------- Inicialización ----------
 function init() {
@@ -56,8 +63,9 @@ function init() {
   scene.add(sun)
   scene.add(new THREE.AmbientLight(0xffffff, 0.5))
 
+  // El asfalto ocupa todo el ancho que puede recorrer el coche
   floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(LANE_WIDTH * 3, 300),
+    new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, 300),
     new THREE.MeshStandardMaterial({ color: 0x555555 })
   )
   floor.rotation.x = -Math.PI / 2
@@ -66,47 +74,81 @@ function init() {
   obstacleGeo = new THREE.BoxGeometry(PLAYER_SIZE, PLAYER_SIZE, PLAYER_SIZE)
   obstacleMat = new THREE.MeshStandardMaterial({ color: 0xff4444 })
 
-  // Moneda: disco amarillo que mira hacia la cámara
   coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 16)
   coinGeo.rotateX(Math.PI / 2)
   coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x553300 })
 
-  player = new THREE.Mesh(
-    new THREE.BoxGeometry(PLAYER_SIZE, PLAYER_SIZE, PLAYER_SIZE),
-    new THREE.MeshStandardMaterial({ color: 0x00ff88 })
-  )
-  player.position.set(0, GROUND_Y, 0)
+  player = createCar()
   scene.add(player)
 
   window.addEventListener('resize', onResize)
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
   animate()
+}
+
+// ---------- Modelo del coche ----------
+// Un coche sencillo hecho con cajas. El origen está a la altura 0.5,
+// igual que los obstáculos, para que las colisiones funcionen en vertical.
+function createCar() {
+  const car = new THREE.Group()
+
+  // Carrocería: una caja alargada en el eje Z
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.5, 2),
+    new THREE.MeshStandardMaterial({ color: 0xe53935 })
+  )
+  body.position.y = 0
+
+  // Cabina: la parte de arriba, un poco hacia atrás
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 0.45, 1),
+    new THREE.MeshStandardMaterial({ color: 0x90caf9 })
+  )
+  cabin.position.set(0, 0.42, -0.1)
+
+  car.add(body, cabin)
+
+  // Ruedas: cilindros tumbados. Con y = -0.25 quedan apoyadas en el suelo
+  const wheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12)
+  wheelGeo.rotateZ(Math.PI / 2)
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
+
+  for (const [x, z] of [[-0.6, -0.7], [0.6, -0.7], [-0.6, 0.7], [0.6, 0.7]]) {
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat)
+    wheel.position.set(x, -0.25, z)
+    car.add(wheel)
+  }
+
+  car.position.set(0, PLAYER_SIZE / 2, 0)
+  return car
 }
 
 // ---------- Controles ----------
 function onKeyDown(e) {
+  // Con la partida terminada, solo Enter reinicia
   if (gameOver.value) {
     if (e.code === 'Enter') restart()
     return
   }
 
-  if (e.code === 'ArrowLeft') {
-    lane = Math.max(-1, lane - 1)
-  } else if (e.code === 'ArrowRight') {
-    lane = Math.min(1, lane + 1)
-  } else if (e.code === 'Space' && onGround) {
-    velocityY = JUMP_FORCE
-    onGround = false
+  // Si la tecla es uno de nuestros controles, la marcamos como pulsada
+  const control = KEY_MAP[e.code]
+  if (control) {
+    keys[control] = true
+    e.preventDefault() // evita que las flechas muevan la página
   }
+}
 
-  if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-    e.preventDefault()
-  }
+function onKeyUp(e) {
+  // Al soltar la tecla, la marcamos como no pulsada
+  const control = KEY_MAP[e.code]
+  if (control) keys[control] = false
 }
 
 // ---------- Generación de objetos ----------
 function randomLane() {
-  return Math.floor(Math.random() * 3) - 1
+  return Math.floor(Math.random() * 3) - 1 // -1, 0 o 1
 }
 
 function spawnObstacle() {
@@ -123,7 +165,7 @@ function spawnCoin() {
   coins.push(mesh)
 }
 
-// Colisión entre dos posiciones (AABB)
+// Colisión entre dos posiciones (cajas alineadas)
 function collides(a, b) {
   return (
     Math.abs(a.x - b.x) < HITBOX &&
@@ -134,16 +176,47 @@ function collides(a, b) {
 
 // ---------- Lógica del juego ----------
 function update(dt) {
-  // 1. Velocidad
-  gameTime += dt
-  speed = Math.min(MAX_SPEED, BASE_SPEED + gameTime * SPEED_UP)
+  // 1. Pedales: acelerar con ↑, frenar con ↓, o dejar que el coche se frene solo
+  if (keys.up) {
+    speed += CAR_ACCELERATION * dt
+  } else if (keys.down) {
+    speed -= CAR_BRAKE_FORCE * dt
+  } else {
+    speed -= CAR_ROLLING_FRICTION * dt
+  }
+  // Limitamos la velocidad entre 0 (parado) y la máxima
+  speed = Math.min(CAR_MAX_SPEED, Math.max(0, speed))
 
-  // 2. Avance automático y puntuación por distancia
+  // 2. Volante: la fuerza de giro depende de la velocidad.
+  //    Parado no giras; a máxima velocidad giras con todo.
+  const steerPower = speed / CAR_MAX_SPEED // número entre 0 y 1
+  if (keys.left) lateralSpeed -= CAR_STEER_FORCE * steerPower * dt
+  if (keys.right) lateralSpeed += CAR_STEER_FORCE * steerPower * dt
+
+  // 3. Inercia: si no giras, la velocidad lateral se apaga poco a poco
+  if (!keys.left && !keys.right) {
+    lateralSpeed *= Math.exp(-CAR_LATERAL_DAMPING * dt)
+  }
+  // Limitamos la velocidad lateral máxima
+  lateralSpeed = Math.max(-CAR_MAX_LATERAL_SPEED, Math.min(CAR_MAX_LATERAL_SPEED, lateralSpeed))
+
+  // 4. Movimiento: avanzamos hacia -Z y nos desplazamos a los lados
   const move = speed * dt
   player.position.z -= move
-  scoreValue += move
+  player.position.x += lateralSpeed * dt
+  scoreValue += move // la distancia recorrida da puntos
 
-  // 3. Generación por distancia
+  // 5. Bordes de la carretera: si llegamos al borde, nos paramos
+  if (Math.abs(player.position.x) > ROAD_HALF_WIDTH) {
+    player.position.x = Math.sign(player.position.x) * ROAD_HALF_WIDTH
+    lateralSpeed = 0
+  }
+
+  // 6. Inclinación visual: el coche se ladea al girar
+  //    (si lo ves inclinado al revés, cambia el signo del -)
+  player.rotation.z = -lateralSpeed * 0.03
+
+  // 7. Obstáculos y monedas según la distancia recorrida
   distanceSinceSpawn += move
   if (distanceSinceSpawn >= SPAWN_GAP) {
     distanceSinceSpawn -= SPAWN_GAP
@@ -151,7 +224,7 @@ function update(dt) {
     if (Math.random() < COIN_CHANCE) spawnCoin()
   }
 
-  // 4. Eliminar obstáculos que quedaron detrás
+  // 8. Eliminar obstáculos que quedaron detrás del coche
   for (let i = obstacles.length - 1; i >= 0; i--) {
     if (obstacles[i].position.z > player.position.z + 5) {
       scene.remove(obstacles[i])
@@ -159,7 +232,7 @@ function update(dt) {
     }
   }
 
-  // 5. Monedas: recogerlas o eliminarlas si quedan atrás
+  // 9. Monedas: recogerlas o eliminarlas si quedan atrás
   for (let i = coins.length - 1; i >= 0; i--) {
     const coin = coins[i]
     if (coin.position.z > player.position.z + 5) {
@@ -173,20 +246,7 @@ function update(dt) {
     }
   }
 
-  // 6. Movimiento lateral
-  const targetX = lane * LANE_WIDTH
-  player.position.x += (targetX - player.position.x) * Math.min(1, LANE_CHANGE_SPEED * dt)
-
-  // 7. Salto con gravedad
-  velocityY -= GRAVITY * dt
-  player.position.y += velocityY * dt
-  if (player.position.y <= GROUND_Y) {
-    player.position.y = GROUND_Y
-    velocityY = 0
-    onGround = true
-  }
-
-  // 8. Colisión con obstáculos
+  // 10. Colisión con obstáculos: fin de partida
   for (const obstacle of obstacles) {
     if (collides(player.position, obstacle.position)) {
       endGame()
@@ -194,13 +254,14 @@ function update(dt) {
     }
   }
 
-  // 9. Puntuación visible
+  // 11. Marcadores visibles en el HUD
   score.value = Math.floor(scoreValue)
+  displaySpeed.value = Math.round(speed * 3.6) // unidades/s convertidas a "km/h" para mostrar
 
-  // 10. Suelo y cámara
-  floor.position.set(0, 0, player.position.z - 140)
+  // 12. La cámara sigue al coche por detrás
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
   camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
+  floor.position.set(0, 0, player.position.z - 140)
 }
 
 function endGame() {
@@ -219,13 +280,10 @@ function restart() {
   coins.forEach(c => scene.remove(c))
   coins.length = 0
 
-  player.position.set(0, GROUND_Y, 0)
-  lane = 0
-  velocityY = 0
-  onGround = true
-
-  speed = BASE_SPEED
-  gameTime = 0
+  player.position.set(0, PLAYER_SIZE / 2, 0)
+  player.rotation.z = 0
+  speed = 0
+  lateralSpeed = 0
   distanceSinceSpawn = 0
   scoreValue = 0
   score.value = 0
@@ -239,6 +297,7 @@ function restart() {
 function animate() {
   frameId = requestAnimationFrame(animate)
 
+  // Tiempo transcurrido desde el fotograma anterior, en segundos
   const now = performance.now()
   const dt = Math.min((now - lastTime) / 1000, 0.05)
   lastTime = now
@@ -259,6 +318,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frameId)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
 
   obstacles.forEach(o => scene.remove(o))
   coins.forEach(c => scene.remove(c))
@@ -277,6 +337,7 @@ onBeforeUnmount(() => {
     <div ref="container"></div>
 
     <div class="hud">
+      <p>Velocidad: {{ displaySpeed }} km/h</p>
       <p>Puntuación: {{ score }}</p>
       <p>Monedas: {{ coinsCollected }}</p>
       <p>Récord: {{ best }}</p>

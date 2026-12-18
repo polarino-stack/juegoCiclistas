@@ -12,3 +12,13 @@ export const GRAVITY = 20
 export const GROUND_Y = PLAYER_SIZE / 2
 export const COIN_POINTS = 10
 export const COIN_CHANCE = 0.6
+
+// Fisicas del coche
+export const CAR_MAX_SPEED = 40
+export const CAR_ACCELERATION = 14
+export const CAR_BREAK_FORCE = 30
+export const CAR_ROLLING_FRICTION = 3
+export const CAR_STEER_FORCE = 18
+export const CAR_LATERAL_DAMPING = 4
+export const CAR_MAX_LATERAL_SPEED = 8
+export const ROAD_HALF_WIDTH = 4
