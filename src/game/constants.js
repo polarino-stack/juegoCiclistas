@@ -4,7 +4,7 @@ export const ROAD_HALF_WIDTH = 4       // distancia del centro de la carretera a
 export const SPAWN_AHEAD = 60          // a qué distancia delante aparecen los ciclistas
 
 // ---------- Coche ----------
-export const CAR_MAX_SPEED = 40         // velocidad máxima (unidades por segundo)
+export const CAR_MAX_SPEED = 160        // velocidad máxima (unidades por segundo)
 export const CAR_ACCELERATION = 14      // aceleración mientras mantienes ↑
 export const CAR_BRAKE_FORCE = 30       // frenado mientras mantienes ↓
 export const CAR_ROLLING_FRICTION = 3   // frenado natural cuando no pulsas nada
@@ -21,3 +21,7 @@ export const CYCLIST_SPAWN_MAX = 2.5    // segundos máximos entre un ciclista y
 // ---------- Monedas ----------
 export const COIN_POINTS = 10
 export const COIN_CHANCE = 0.6          // probabilidad de que aparezca una moneda con cada ciclista
+
+// ---------- Rayas de la carretera ----------
+export const ROAD_MARK_SPACING = 10 //distancia entre una raya y la siguiente
+export const ROAD_MARK_COUNT = 30 // rayas por línea (30 x 10 = 300 unidades de carretera)

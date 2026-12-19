@@ -6,7 +6,7 @@ import {
   CAR_MAX_SPEED, CAR_ACCELERATION, CAR_BRAKE_FORCE, CAR_ROLLING_FRICTION,
   CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED,
   CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED, CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX,
-  COIN_POINTS, COIN_CHANCE
+  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT
 } from '../game/constants.js'
 import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
@@ -36,6 +36,10 @@ const displaySpeed = ref(0)
 let renderer, scene, camera, player, floor
 let frameId
 let lastTime = 0
+
+// Rayas de los carriles
+let roadMarks = []
+let roadMarkGeo, roadMarkMat
 
 // Materiales y geometrías compartidos (se crean una sola vez para no gastar memoria)
 let wheelGeo, frameGeo, riderGeo, headGeo, coinGeo
@@ -100,6 +104,7 @@ function init() {
 
 // Crea las geometrías y materiales que usan todos los ciclistas y monedas
 function createAssets() {
+  createRoadMarks()
   // Rueda: cilindro tumbado para que su eje quede a lo ancho de la bici
   wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.08, 12)
   wheelGeo.rotateZ(Math.PI / 2)
@@ -121,6 +126,37 @@ function createAssets() {
   coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 16)
   coinGeo.rotateX(Math.PI / 2)
   coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x553300 })
+}
+
+//Crear las rayas blancas discontinuas entre comillas
+function createRoadMarks() {
+  //Cada raya es una caja plana y fina, tumbada sobre el asfalto
+  roadMarkGeo = new THREE.BoxGeometry(0.15, 0.02, 3)
+  roadMarkMat = new THREE.MeshStandardMaterial({color: 0xffffff})
+
+  // Las líneas separadas los carriles: en x = -1 y x = 1 (entre -2, 0 y 2)
+  const lineX = [-LANE_WIDTH / 2, LANE_WIDTH / 2]
+
+  for (const x of lineX) {
+    for (let i = 0; i < ROAD_MARK_COUNT; i++) {
+      const mark = new THREE.Mesh(roadMarkGeo, roadMarkMat)
+      // Cada raya queda en la misma distancia de la anterior
+      mark.position.set(x, 0.01, -i * ROAD_MARK_SPACING)
+      scene.add(mark)
+      roadMarks.push(mark)
+    }
+  }
+}
+
+// Si una raya queda detrás del coche, la movemos al final de la carretera
+function updateRoadMarks() {
+  const total = ROAD_MARK_COUNT * ROAD_MARK_SPACING // longitud de la carretera
+  for (const mark of roadMarks) {
+    //Si la raya queda 10 unidades detrás del coche, la mandamos 300 unidades hacia delante
+    if (mark.position.z > player.position.z + 10) {
+      mark.position.z -= total
+    }
+  }
 }
 
 // ---------- Modelos ----------
@@ -273,6 +309,7 @@ function update(dt) {
 
   // 6. Inclinación al girar
   player.rotation.z = -lateralSpeed * 0.03
+  updateRoadMarks ()
 
   // 7. Aparición de ciclistas. Pasado un minuto, aparecen el doble de seguidos
   spawnTimer -= dt
@@ -315,6 +352,10 @@ function update(dt) {
   // 10. Marcadores del HUD
   score.value = Math.floor(scoreValue)
   displaySpeed.value = Math.round(speed * 3.6)
+
+  // Cuanto más rápido vas, más abierto es el ángulo de la cámara
+  roadMarkGeo.dispose()
+  roadMarkMat.dispose()
 
   // 11. Cámara y suelo
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
