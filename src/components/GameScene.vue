@@ -355,8 +355,8 @@ function update(dt) {
 
   // 11. Cámara y suelo
   // Cuanto más rápido vas, más abierto es el ángulo de la cámara
-  roadMarkGeo.dispose()
-  roadMarkMat.dispose()
+  camera.fov = 60 + (speed / CAR_MAX_SPEED) * 15
+  camera.updateProjectionMatrix()
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
   camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
   floor.position.set(0, 0, player.position.z - 140)
