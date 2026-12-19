@@ -353,11 +353,10 @@ function update(dt) {
   score.value = Math.floor(scoreValue)
   displaySpeed.value = Math.round(speed * 3.6)
 
+  // 11. Cámara y suelo
   // Cuanto más rápido vas, más abierto es el ángulo de la cámara
   roadMarkGeo.dispose()
   roadMarkMat.dispose()
-
-  // 11. Cámara y suelo
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
   camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
   floor.position.set(0, 0, player.position.z - 140)
