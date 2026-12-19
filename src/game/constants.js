@@ -1,24 +1,23 @@
-export const LANE_WIDTH = 2
-export const PLAYER_SIZE = 1
-export const HITBOX = PLAYER_SIZE * 0.8
-export const BASE_SPEED = 12
-export const MAX_SPEED = 30
-export const SPEED_UP = 0.3
-export const SPAWN_GAP = 8
-export const SPAWN_AHEAD = 60
-export const LANE_CHANGE_SPEED = 10
-export const JUMP_FORCE = 8
-export const GRAVITY = 20
-export const GROUND_Y = PLAYER_SIZE / 2
-export const COIN_POINTS = 10
-export const COIN_CHANCE = 0.6
+// ---------- Carretera ----------
+export const LANE_WIDTH = 2            // ancho de cada carril
+export const ROAD_HALF_WIDTH = 4       // distancia del centro de la carretera a cada borde
+export const SPAWN_AHEAD = 60          // a qué distancia delante aparecen los ciclistas
 
-// Fisicas del coche
-export const CAR_MAX_SPEED = 40
-export const CAR_ACCELERATION = 14
-export const CAR_BREAK_FORCE = 30
-export const CAR_ROLLING_FRICTION = 3
-export const CAR_STEER_FORCE = 18
-export const CAR_LATERAL_DAMPING = 4
-export const CAR_MAX_LATERAL_SPEED = 8
-export const ROAD_HALF_WIDTH = 4
+// ---------- Coche ----------
+export const CAR_MAX_SPEED = 40         // velocidad máxima (unidades por segundo)
+export const CAR_ACCELERATION = 14      // aceleración mientras mantienes ↑
+export const CAR_BRAKE_FORCE = 30       // frenado mientras mantienes ↓
+export const CAR_ROLLING_FRICTION = 3   // frenado natural cuando no pulsas nada
+export const CAR_STEER_FORCE = 18       // fuerza con la que giras con ← y →
+export const CAR_LATERAL_DAMPING = 4    // cuánto se estabiliza el volante al soltarlo
+export const CAR_MAX_LATERAL_SPEED = 8  // velocidad lateral máxima
+
+// ---------- Ciclistas ----------
+export const CYCLIST_MIN_SPEED = 6      // velocidad mínima de un ciclista
+export const CYCLIST_MAX_SPEED = 12     // velocidad máxima de un ciclista
+export const CYCLIST_SPAWN_MIN = 1.2    // segundos mínimos entre un ciclista y el siguiente
+export const CYCLIST_SPAWN_MAX = 2.5    // segundos máximos entre un ciclista y el siguiente
+
+// ---------- Monedas ----------
+export const COIN_POINTS = 10
+export const COIN_CHANCE = 0.6          // probabilidad de que aparezca una moneda con cada ciclista

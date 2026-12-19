@@ -2,13 +2,27 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import * as THREE from 'three'
 import {
-  LANE_WIDTH, PLAYER_SIZE, HITBOX, SPAWN_GAP, SPAWN_AHEAD, COIN_POINTS, COIN_CHANCE,
+  LANE_WIDTH, ROAD_HALF_WIDTH, SPAWN_AHEAD,
   CAR_MAX_SPEED, CAR_ACCELERATION, CAR_BRAKE_FORCE, CAR_ROLLING_FRICTION,
-  CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED, ROAD_HALF_WIDTH
+  CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED,
+  CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED, CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX,
+  COIN_POINTS, COIN_CHANCE
 } from '../game/constants.js'
 import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
-// Referencia al contenedor HTML donde se dibuja el canvas
+// Cajas de colisión: la mitad de cada lado (x = ancho, y = alto, z = largo)
+const CAR_HALF = { x: 0.6, y: 0.5, z: 1.0 }
+const CYCLIST_HALF = { x: 0.4, y: 0.8, z: 0.5 }
+const COIN_HALF = { x: 0.4, y: 0.4, z: 0.2 }
+
+// Altura del origen de cada objeto (el centro de su caja)
+const CAR_Y = 0.5
+const CYCLIST_Y = 0.8
+const COIN_Y = 0.8
+
+// Colores posibles para la ropa de los ciclistas
+const CYCLIST_COLORS = [0xf9a825, 0x43a047, 0x8e24aa, 0x1e88e5]
+
 const container = ref(null)
 const gameOver = ref(false)
 
@@ -20,27 +34,29 @@ const displaySpeed = ref(0)
 
 // Variables de Three.js
 let renderer, scene, camera, player, floor
-let obstacleGeo, obstacleMat, coinGeo, coinMat
 let frameId
 let lastTime = 0
 
+// Materiales y geometrías compartidos (se crean una sola vez para no gastar memoria)
+let wheelGeo, frameGeo, riderGeo, headGeo, coinGeo
+let wheelMat, frameMat, skinMat, coinMat
+let riderMats = []
+
 // Teclas pulsadas en este momento
 const keys = { up: false, down: false, left: false, right: false }
-// Traduce el código de cada tecla al nombre de nuestro control
+// Traduce el código de cada tecla a nuestro nombre de control
 const KEY_MAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
 // Estado del coche
-let speed = 0          // velocidad hacia delante (unidades por segundo)
-let lateralSpeed = 0   // velocidad hacia los lados (izquierda/derecha)
+let speed = 0          // velocidad hacia delante
+let lateralSpeed = 0   // velocidad hacia los lados
 
 // Estado del juego
-let distanceSinceSpawn = 0
+let gameTime = 0       // segundos de partida
+let spawnTimer = 0     // cuenta atrás hasta el próximo ciclista
 let scoreValue = 0     // puntuación exacta; la pantalla muestra la parte entera
-const obstacles = []
+const cyclists = []
 const coins = []
-
-// ---------- Récord ----------
-// (la lógica de localStorage está en useRecords.js)
 
 // ---------- Inicialización ----------
 function init() {
@@ -63,7 +79,7 @@ function init() {
   scene.add(sun)
   scene.add(new THREE.AmbientLight(0xffffff, 0.5))
 
-  // El asfalto ocupa todo el ancho que puede recorrer el coche
+  // El asfalto cubre todo el ancho que puede recorrer el coche
   floor = new THREE.Mesh(
     new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, 300),
     new THREE.MeshStandardMaterial({ color: 0x555555 })
@@ -71,12 +87,7 @@ function init() {
   floor.rotation.x = -Math.PI / 2
   scene.add(floor)
 
-  obstacleGeo = new THREE.BoxGeometry(PLAYER_SIZE, PLAYER_SIZE, PLAYER_SIZE)
-  obstacleMat = new THREE.MeshStandardMaterial({ color: 0xff4444 })
-
-  coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 16)
-  coinGeo.rotateX(Math.PI / 2)
-  coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x553300 })
+  createAssets()
 
   player = createCar()
   scene.add(player)
@@ -87,20 +98,41 @@ function init() {
   animate()
 }
 
-// ---------- Modelo del coche ----------
-// Un coche sencillo hecho con cajas. El origen está a la altura 0.5,
-// igual que los obstáculos, para que las colisiones funcionen en vertical.
+// Crea las geometrías y materiales que usan todos los ciclistas y monedas
+function createAssets() {
+  // Rueda: cilindro tumbado para que su eje quede a lo ancho de la bici
+  wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.08, 12)
+  wheelGeo.rotateZ(Math.PI / 2)
+  wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
+
+  // Cuadro: una barra larga en el eje Z
+  frameGeo = new THREE.BoxGeometry(0.08, 0.08, 1.0)
+  frameMat = new THREE.MeshStandardMaterial({ color: 0x444444 })
+
+  // Cuerpo del ciclista: uno de los colores de la lista
+  riderGeo = new THREE.BoxGeometry(0.4, 0.7, 0.3)
+  riderMats = CYCLIST_COLORS.map(c => new THREE.MeshStandardMaterial({ color: c }))
+
+  // Cabeza: una esfera de color piel
+  headGeo = new THREE.SphereGeometry(0.18, 12, 8)
+  skinMat = new THREE.MeshStandardMaterial({ color: 0xffcc99 })
+
+  // Moneda: disco amarillo que mira hacia la cámara
+  coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 16)
+  coinGeo.rotateX(Math.PI / 2)
+  coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x553300 })
+}
+
+// ---------- Modelos ----------
+// Coche sencillo hecho con cajas. Su origen está a altura CAR_Y
 function createCar() {
   const car = new THREE.Group()
 
-  // Carrocería: una caja alargada en el eje Z
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(1.2, 0.5, 2),
     new THREE.MeshStandardMaterial({ color: 0xe53935 })
   )
-  body.position.y = 0
 
-  // Cabina: la parte de arriba, un poco hacia atrás
   const cabin = new THREE.Mesh(
     new THREE.BoxGeometry(1, 0.45, 1),
     new THREE.MeshStandardMaterial({ color: 0x90caf9 })
@@ -109,19 +141,49 @@ function createCar() {
 
   car.add(body, cabin)
 
-  // Ruedas: cilindros tumbados. Con y = -0.25 quedan apoyadas en el suelo
-  const wheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12)
-  wheelGeo.rotateZ(Math.PI / 2)
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
+  // Ruedas del coche, apoyadas en el suelo
+  const carWheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12)
+  carWheelGeo.rotateZ(Math.PI / 2)
+  const carWheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
 
   for (const [x, z] of [[-0.6, -0.7], [0.6, -0.7], [-0.6, 0.7], [0.6, 0.7]]) {
-    const wheel = new THREE.Mesh(wheelGeo, wheelMat)
+    const wheel = new THREE.Mesh(carWheelGeo, carWheelMat)
     wheel.position.set(x, -0.25, z)
     car.add(wheel)
   }
 
-  car.position.set(0, PLAYER_SIZE / 2, 0)
+  car.position.set(0, CAR_Y, 0)
   return car
+}
+
+// Ciclista: bici con ruedas, cuadro, cuerpo y cabeza. Su origen está a altura CYCLIST_Y
+function createCyclist() {
+  const group = new THREE.Group()
+
+  // Dos ruedas, una delante y otra detrás
+  for (const z of [-0.5, 0.5]) {
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat)
+    wheel.position.set(0, -0.45, z)
+    group.add(wheel)
+  }
+
+  // Cuadro de la bici
+  const frame = new THREE.Mesh(frameGeo, frameMat)
+  frame.position.set(0, -0.25, 0)
+
+  // Cuerpo del ciclista, con un color al azar
+  const rider = new THREE.Mesh(riderGeo, riderMats[Math.floor(Math.random() * riderMats.length)])
+  rider.position.set(0, 0.2, 0)
+
+  // Cabeza encima del cuerpo
+  const head = new THREE.Mesh(headGeo, skinMat)
+  head.position.set(0, 0.7, 0)
+
+  group.add(frame, rider, head)
+
+  // Cada ciclista va a su propia velocidad, aleatoria dentro del rango
+  group.userData.speed = THREE.MathUtils.randFloat(CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED)
+  return group
 }
 
 // ---------- Controles ----------
@@ -132,7 +194,6 @@ function onKeyDown(e) {
     return
   }
 
-  // Si la tecla es uno de nuestros controles, la marcamos como pulsada
   const control = KEY_MAP[e.code]
   if (control) {
     keys[control] = true
@@ -141,7 +202,6 @@ function onKeyDown(e) {
 }
 
 function onKeyUp(e) {
-  // Al soltar la tecla, la marcamos como no pulsada
   const control = KEY_MAP[e.code]
   if (control) keys[control] = false
 }
@@ -151,32 +211,34 @@ function randomLane() {
   return Math.floor(Math.random() * 3) - 1 // -1, 0 o 1
 }
 
-function spawnObstacle() {
-  const mesh = new THREE.Mesh(obstacleGeo, obstacleMat)
-  mesh.position.set(randomLane() * LANE_WIDTH, PLAYER_SIZE / 2, player.position.z - SPAWN_AHEAD)
-  scene.add(mesh)
-  obstacles.push(mesh)
+function spawnCyclist() {
+  const cyclist = createCyclist()
+  cyclist.position.set(randomLane() * LANE_WIDTH, CYCLIST_Y, player.position.z - SPAWN_AHEAD)
+  scene.add(cyclist)
+  cyclists.push(cyclist)
 }
 
 function spawnCoin() {
-  const mesh = new THREE.Mesh(coinGeo, coinMat)
-  mesh.position.set(randomLane() * LANE_WIDTH, 0.8, player.position.z - SPAWN_AHEAD + SPAWN_GAP / 2)
-  scene.add(mesh)
-  coins.push(mesh)
+  const coin = new THREE.Mesh(coinGeo, coinMat)
+  coin.position.set(randomLane() * LANE_WIDTH, COIN_Y, player.position.z - SPAWN_AHEAD)
+  scene.add(coin)
+  coins.push(coin)
 }
 
-// Colisión entre dos posiciones (cajas alineadas)
-function collides(a, b) {
+// Colisión entre dos cajas: se tocan si se solapan en X, Y y Z a la vez
+function overlaps(a, boxA, b, boxB) {
   return (
-    Math.abs(a.x - b.x) < HITBOX &&
-    Math.abs(a.y - b.y) < HITBOX &&
-    Math.abs(a.z - b.z) < HITBOX
+    Math.abs(a.x - b.x) < boxA.x + boxB.x &&
+    Math.abs(a.y - b.y) < boxA.y + boxB.y &&
+    Math.abs(a.z - b.z) < boxA.z + boxB.z
   )
 }
 
 // ---------- Lógica del juego ----------
 function update(dt) {
-  // 1. Pedales: acelerar con ↑, frenar con ↓, o dejar que el coche se frene solo
+  gameTime += dt
+
+  // 1. Pedales
   if (keys.up) {
     speed += CAR_ACCELERATION * dt
   } else if (keys.down) {
@@ -184,61 +246,65 @@ function update(dt) {
   } else {
     speed -= CAR_ROLLING_FRICTION * dt
   }
-  // Limitamos la velocidad entre 0 (parado) y la máxima
   speed = Math.min(CAR_MAX_SPEED, Math.max(0, speed))
 
-  // 2. Volante: la fuerza de giro depende de la velocidad.
-  //    Parado no giras; a máxima velocidad giras con todo.
-  const steerPower = speed / CAR_MAX_SPEED // número entre 0 y 1
+  // 2. Volante: cuanto más rápido vas, más responde
+  const steerPower = speed / CAR_MAX_SPEED
   if (keys.left) lateralSpeed -= CAR_STEER_FORCE * steerPower * dt
   if (keys.right) lateralSpeed += CAR_STEER_FORCE * steerPower * dt
 
-  // 3. Inercia: si no giras, la velocidad lateral se apaga poco a poco
+  // 3. Inercia: sin volante, el giro se apaga poco a poco
   if (!keys.left && !keys.right) {
     lateralSpeed *= Math.exp(-CAR_LATERAL_DAMPING * dt)
   }
-  // Limitamos la velocidad lateral máxima
   lateralSpeed = Math.max(-CAR_MAX_LATERAL_SPEED, Math.min(CAR_MAX_LATERAL_SPEED, lateralSpeed))
 
-  // 4. Movimiento: avanzamos hacia -Z y nos desplazamos a los lados
+  // 4. Movimiento del coche
   const move = speed * dt
   player.position.z -= move
   player.position.x += lateralSpeed * dt
-  scoreValue += move // la distancia recorrida da puntos
+  scoreValue += move
 
-  // 5. Bordes de la carretera: si llegamos al borde, nos paramos
+  // 5. Bordes de la carretera
   if (Math.abs(player.position.x) > ROAD_HALF_WIDTH) {
     player.position.x = Math.sign(player.position.x) * ROAD_HALF_WIDTH
     lateralSpeed = 0
   }
 
-  // 6. Inclinación visual: el coche se ladea al girar
-  //    (si lo ves inclinado al revés, cambia el signo del -)
+  // 6. Inclinación al girar
   player.rotation.z = -lateralSpeed * 0.03
 
-  // 7. Obstáculos y monedas según la distancia recorrida
-  distanceSinceSpawn += move
-  if (distanceSinceSpawn >= SPAWN_GAP) {
-    distanceSinceSpawn -= SPAWN_GAP
-    spawnObstacle()
+  // 7. Aparición de ciclistas. Pasado un minuto, aparecen el doble de seguidos
+  spawnTimer -= dt
+  if (spawnTimer <= 0) {
+    spawnCyclist()
     if (Math.random() < COIN_CHANCE) spawnCoin()
+    const difficulty = Math.min(1, gameTime / 60) // va de 0 a 1 durante el primer minuto
+    spawnTimer = THREE.MathUtils.randFloat(CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX) * (1 - 0.5 * difficulty)
   }
 
-  // 8. Eliminar obstáculos que quedaron detrás del coche
-  for (let i = obstacles.length - 1; i >= 0; i--) {
-    if (obstacles[i].position.z > player.position.z + 5) {
-      scene.remove(obstacles[i])
-      obstacles.splice(i, 1)
+  // 8. Ciclistas: se mueven hacia -Z a su propia velocidad
+  for (let i = cyclists.length - 1; i >= 0; i--) {
+    const cyclist = cyclists[i]
+    cyclist.position.z -= cyclist.userData.speed * dt
+
+    if (cyclist.position.z > player.position.z + 5 || cyclist.position.z < player.position.z - 120) {
+      // Lo hemos dejado atrás o está demasiado lejos delante: lo quitamos
+      scene.remove(cyclist)
+      cyclists.splice(i, 1)
+    } else if (overlaps(player.position, CAR_HALF, cyclist.position, CYCLIST_HALF)) {
+      endGame()
+      return
     }
   }
 
-  // 9. Monedas: recogerlas o eliminarlas si quedan atrás
+  // 9. Monedas: recogerlas o quitarlas si quedan atrás
   for (let i = coins.length - 1; i >= 0; i--) {
     const coin = coins[i]
     if (coin.position.z > player.position.z + 5) {
       scene.remove(coin)
       coins.splice(i, 1)
-    } else if (collides(player.position, coin.position)) {
+    } else if (overlaps(player.position, CAR_HALF, coin.position, COIN_HALF)) {
       scene.remove(coin)
       coins.splice(i, 1)
       coinsCollected.value++
@@ -246,19 +312,11 @@ function update(dt) {
     }
   }
 
-  // 10. Colisión con obstáculos: fin de partida
-  for (const obstacle of obstacles) {
-    if (collides(player.position, obstacle.position)) {
-      endGame()
-      break
-    }
-  }
-
-  // 11. Marcadores visibles en el HUD
+  // 10. Marcadores del HUD
   score.value = Math.floor(scoreValue)
-  displaySpeed.value = Math.round(speed * 3.6) // unidades/s convertidas a "km/h" para mostrar
+  displaySpeed.value = Math.round(speed * 3.6)
 
-  // 12. La cámara sigue al coche por detrás
+  // 11. Cámara y suelo
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
   camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
   floor.position.set(0, 0, player.position.z - 140)
@@ -274,17 +332,21 @@ function endGame() {
   }
 }
 
-function restart() {
-  obstacles.forEach(o => scene.remove(o))
-  obstacles.length = 0
-  coins.forEach(c => scene.remove(c))
-  coins.length = 0
+function clearObjects(list) {
+  list.forEach(o => scene.remove(o))
+  list.length = 0
+}
 
-  player.position.set(0, PLAYER_SIZE / 2, 0)
+function restart() {
+  clearObjects(cyclists)
+  clearObjects(coins)
+
+  player.position.set(0, CAR_Y, 0)
   player.rotation.z = 0
   speed = 0
   lateralSpeed = 0
-  distanceSinceSpawn = 0
+  gameTime = 0
+  spawnTimer = 0
   scoreValue = 0
   score.value = 0
   coinsCollected.value = 0
@@ -297,7 +359,6 @@ function restart() {
 function animate() {
   frameId = requestAnimationFrame(animate)
 
-  // Tiempo transcurrido desde el fotograma anterior, en segundos
   const now = performance.now()
   const dt = Math.min((now - lastTime) / 1000, 0.05)
   lastTime = now
@@ -320,12 +381,19 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
 
-  obstacles.forEach(o => scene.remove(o))
-  coins.forEach(c => scene.remove(c))
-  obstacleGeo.dispose()
-  obstacleMat.dispose()
+  clearObjects(cyclists)
+  clearObjects(coins)
+
+  wheelGeo.dispose()
+  frameGeo.dispose()
+  riderGeo.dispose()
+  headGeo.dispose()
   coinGeo.dispose()
+  wheelMat.dispose()
+  frameMat.dispose()
+  skinMat.dispose()
   coinMat.dispose()
+  riderMats.forEach(m => m.dispose())
 
   renderer.dispose()
   renderer.domElement.remove()
