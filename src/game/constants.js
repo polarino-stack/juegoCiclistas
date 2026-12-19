@@ -25,3 +25,7 @@ export const COIN_CHANCE = 0.6          // probabilidad de que aparezca una mone
 // ---------- Rayas de la carretera ----------
 export const ROAD_MARK_SPACING = 10 //distancia entre una raya y la siguiente
 export const ROAD_MARK_COUNT = 30 // rayas por línea (30 x 10 = 300 unidades de carretera)
+
+// --------- Vidas --------
+export const MAX_LIVES = 3 // vidas al empezar
+export const INVULNERABLE_TIME = 1.5 // segundos sin recibir daño después de un choque

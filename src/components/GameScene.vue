@@ -6,7 +6,7 @@ import {
   CAR_MAX_SPEED, CAR_ACCELERATION, CAR_BRAKE_FORCE, CAR_ROLLING_FRICTION,
   CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED,
   CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED, CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX,
-  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT
+  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT, MAX_LIVES, INVULNERABLE_TIME
 } from '../game/constants.js'
 import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
@@ -31,6 +31,7 @@ const score = ref(0)
 const coinsCollected = ref(0)
 const best = ref(0)
 const displaySpeed = ref(0)
+const lives = ref(MAX_LIVES)
 
 // Variables de Three.js
 let renderer, scene, camera, player, floor
@@ -58,6 +59,7 @@ let lateralSpeed = 0   // velocidad hacia los lados
 // Estado del juego
 let gameTime = 0       // segundos de partida
 let spawnTimer = 0     // cuenta atrás hasta el próximo ciclista
+let invulnerableTimer = 0 // cuenta atrás de la invulnerabilidad tras un choque
 let scoreValue = 0     // puntuación exacta; la pantalla muestra la parte entera
 const cyclists = []
 const coins = []
@@ -274,6 +276,10 @@ function overlaps(a, boxA, b, boxB) {
 function update(dt) {
   gameTime += dt
 
+  // Cuenta atrás de la invulnerabilidad y parpadeo del coche mientras durante
+  invulnerableTimer = Math.max(0, invulnerableTimer - dt)
+  player.visible = invulnerableTimer <= 0 || Math.floor(invulnerableTimer * 10) % 2 === 0
+
   // 1. Pedales
   if (keys.up) {
     speed += CAR_ACCELERATION * dt
@@ -329,9 +335,9 @@ function update(dt) {
       // Lo hemos dejado atrás o está demasiado lejos delante: lo quitamos
       scene.remove(cyclist)
       cyclists.splice(i, 1)
-    } else if (overlaps(player.position, CAR_HALF, cyclist.position, CYCLIST_HALF)) {
-      endGame()
-      return
+    } else if (overlaps(player.position, CAR_HALF, cyclist.position, CYCLIST_HALF) && invulnerableTimer <= 0) {
+        loseLife()
+        if (gameOver.value) return // si no quedan vidas, paramos aquí
     }
   }
 
@@ -360,6 +366,13 @@ function update(dt) {
   camera.position.set(player.position.x * 0.5, 4, player.position.z + 8)
   camera.lookAt(player.position.x * 0.5, 0.5, player.position.z - 10)
   floor.position.set(0, 0, player.position.z - 140)
+}
+
+// Quitar una vida y activa la invulnerabilidad. Si no quedan vidas, termina la partida
+function loseLife() {
+  lives.value--
+  invulnerableTimer = INVULNERABLE_TIME
+  if (lives.value <= 0) endGame()
 }
 
 function endGame() {
@@ -391,6 +404,10 @@ function restart() {
   score.value = 0
   coinsCollected.value = 0
   lastTime = performance.now()
+
+  lives.value = MAX_LIVES
+  invulnerableTimer = 0
+  player.visible = true
 
   gameOver.value = false
 }
@@ -445,6 +462,7 @@ onBeforeUnmount(() => {
     <div ref="container"></div>
 
     <div class="hud">
+      <p>Vidas: {{ lives }}</p>
       <p>Velocidad: {{ displaySpeed }} km/h</p>
       <p>Puntuación: {{ score }}</p>
       <p>Monedas: {{ coinsCollected }}</p>
