@@ -462,11 +462,11 @@ onBeforeUnmount(() => {
     <div ref="container"></div>
 
     <div class="hud">
-      <p>Vidas: {{ lives }}</p>
-      <p>Velocidad: {{ displaySpeed }} km/h</p>
-      <p>Puntuación: {{ score }}</p>
-      <p>Monedas: {{ coinsCollected }}</p>
-      <p>Récord: {{ best }}</p>
+      <div class="speed">{{ displaySpeed }} <span>km/h</span></div>
+      <div class="lives">{{ '❤️'.repeat(lives) }}</div>
+      <p>Puntuación: <strong>{{ score }}</strong></p>
+      <p>Monedas: <strong>{{ coinsCollected }}</strong></p>
+      <p>Récord: <strong>{{ best }}</strong></p>
     </div>
 
     <div v-if="gameOver" class="overlay">
@@ -479,21 +479,50 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Panel del HUD: arriba a la izquierda, con fondo translúcido */
 .hud {
   position: fixed;
   top: 1rem;
   left: 1rem;
+  padding: 0.8rem 1rem;
+  min-width: 180px;
   color: white;
-  font-family: sans-serif;
-  font-size: 1.2rem;
-  text-shadow: 0 0 4px black;
+  font-family: system-ui, sans-serif;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 12px;
+  backdrop-filter: blur(4px);
   pointer-events: none;
 }
 
-.hud p {
-  margin: 0.2rem 0;
+/* Velocidad grande, como en un cuadro de mandos */
+.speed {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
+.speed span {
+  font-size: 0.9rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.lives {
+  margin: 0.5rem 0;
+  font-size: 1.2rem;
+}
+
+.hud p {
+  margin: 0.25rem 0;
+  font-size: 0.95rem;
+  opacity: 0.9;
+}
+
+.hud strong {
+  font-weight: 700;
+}
+
+/* Pantalla de fin de partida: aparece con un desvanecimiento suave */
 .overlay {
   position: fixed;
   inset: 0;
@@ -501,19 +530,44 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1rem;
-  background: rgba(0, 0, 0, 0.6);
+  gap: 0.8rem;
+  background: rgba(0, 0, 0, 0.65);
   color: white;
-  font-family: sans-serif;
+  font-family: system-ui, sans-serif;
+  animation: fade-in 0.4s ease-out;
+}
+
+.overlay h1 {
+  margin: 0;
+  font-size: 3rem;
+  letter-spacing: 0.05em;
+}
+
+.overlay p {
+  margin: 0;
+  opacity: 0.85;
 }
 
 .overlay button {
-  padding: 0.75rem 1.5rem;
+  margin-top: 1rem;
+  padding: 0.8rem 2rem;
   font-size: 1.1rem;
+  font-weight: 700;
   cursor: pointer;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: #00ff88;
   color: #111;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.overlay button:hover {
+  transform: scale(1.05);
+  background: #33ffa3;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 </style>
