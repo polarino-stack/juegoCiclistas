@@ -4,13 +4,13 @@ export const ROAD_HALF_WIDTH = 4       // distancia del centro de la carretera a
 export const SPAWN_AHEAD = 60          // a qué distancia delante aparecen los ciclistas
 
 // ---------- Coche ----------
-export const CAR_MAX_SPEED = 160        // velocidad máxima (unidades por segundo)
-export const CAR_ACCELERATION = 14      // aceleración mientras mantienes ↑
-export const CAR_BRAKE_FORCE = 30       // frenado mientras mantienes ↓
-export const CAR_ROLLING_FRICTION = 3   // frenado natural cuando no pulsas nada
-export const CAR_STEER_FORCE = 18       // fuerza con la que giras con ← y →
+export const CAR_MAX_SPEED = 100        // velocidad máxima (unidades por segundo)
+export const CAR_ACCELERATION = 6      // aceleración mientras mantienes ↑
+export const CAR_BRAKE_FORCE = 6       // frenado mientras mantienes ↓
+export const CAR_ROLLING_FRICTION = 5   // frenado natural cuando no pulsas nada
+export const CAR_STEER_FORCE = 8       // fuerza con la que giras con ← y →
 export const CAR_LATERAL_DAMPING = 4    // cuánto se estabiliza el volante al soltarlo
-export const CAR_MAX_LATERAL_SPEED = 8  // velocidad lateral máxima
+export const CAR_MAX_LATERAL_SPEED = 9  // velocidad lateral máxima
 
 // ---------- Ciclistas ----------
 export const CYCLIST_MIN_SPEED = 6      // velocidad mínima de un ciclista

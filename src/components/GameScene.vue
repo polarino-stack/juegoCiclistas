@@ -20,6 +20,12 @@ const CAR_Y = 0.5
 const CYCLIST_Y = 0.8
 const COIN_Y = 0.8
 
+// Entorno visual
+const RAIL_POST_SPACING = 5   // distancia entre postes del guardarraíl
+const RAIL_POST_COUNT = 60    // postes por lado (60 × 5 = 300 unidades)
+const TREE_SPACING = 12       // distancia entre árboles
+const TREE_COUNT = 30         // árboles por lado
+
 // Colores posibles para la ropa de los ciclistas
 const CYCLIST_COLORS = [0xf9a825, 0x43a047, 0x8e24aa, 0x1e88e5]
 
@@ -41,6 +47,20 @@ let lastTime = 0
 // Rayas de los carriles
 let roadMarks = []
 let roadMarkGeo, roadMarkMat
+
+// Guardarraíles, árboles y hierba
+let railPosts = []
+let railBeams = []
+let railPostGeo, railBeamGeo, railMat
+let trees = []
+let treeTrunkGeo, treeFoliageGeo, treeTrunkMat, treeFoliageMat
+let grassMeshes = []
+let grassGeo, grassMat
+
+// Piezas compartidas de las bicis
+let bikeTubeGeo, bikeStemGeo, bikeBarGeo, bikeSeatGeo
+let bikeTorsoGeo, bikeArmGeo, bikeLegGeo
+let bikeTubeMat, bikeDarkMat
 
 // Materiales y geometrías compartidos (se crean una sola vez para no gastar memoria)
 let wheelGeo, frameGeo, riderGeo, headGeo, coinGeo
@@ -107,6 +127,8 @@ function init() {
 // Crea las geometrías y materiales que usan todos los ciclistas y monedas
 function createAssets() {
   createRoadMarks()
+  createRails()
+  createScenery()
   // Rueda: cilindro tumbado para que su eje quede a lo ancho de la bici
   wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.08, 12)
   wheelGeo.rotateZ(Math.PI / 2)
@@ -128,6 +150,17 @@ function createAssets() {
   coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 16)
   coinGeo.rotateX(Math.PI / 2)
   coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x553300 })
+
+  // Piezas de la bici y del ciclista
+  bikeTubeGeo = new THREE.BoxGeometry(0.06, 0.06, 0.7)
+  bikeStemGeo = new THREE.BoxGeometry(0.04, 0.2, 0.04)
+  bikeBarGeo = new THREE.BoxGeometry(0.5, 0.04, 0.04)
+  bikeSeatGeo = new THREE.BoxGeometry(0.18, 0.05, 0.22)
+  bikeTorsoGeo = new THREE.BoxGeometry(0.32, 0.5, 0.22)
+  bikeArmGeo = new THREE.BoxGeometry(0.07, 0.4, 0.07)
+  bikeLegGeo = new THREE.BoxGeometry(0.12, 0.45, 0.12)
+  bikeTubeMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.5, roughness: 0.4 })
+  bikeDarkMat = new THREE.MeshStandardMaterial({ color: 0x2c2c54 })
 }
 
 //Crear las rayas blancas discontinuas entre comillas
@@ -161,31 +194,129 @@ function updateRoadMarks() {
   }
 }
 
+// ---------- Entorno ----------
+// Guardarraíles: postes repetidos y una barra que sigue al coche
+function createRails() {
+  railPostGeo = new THREE.BoxGeometry(0.15, 0.8, 0.15)
+  railBeamGeo = new THREE.BoxGeometry(0.1, 0.15, 300)
+  railMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.6, roughness: 0.4 })
+
+  for (const side of [-1, 1]) {
+    const x = side * (ROAD_HALF_WIDTH + 0.3) // justo fuera del asfalto
+
+    for (let i = 0; i < RAIL_POST_COUNT; i++) {
+      const post = new THREE.Mesh(railPostGeo, railMat)
+      post.position.set(x, 0.4, -i * RAIL_POST_SPACING)
+      scene.add(post)
+      railPosts.push(post)
+    }
+
+    const beam = new THREE.Mesh(railBeamGeo, railMat)
+    beam.position.set(x, 0.75, 0)
+    scene.add(beam)
+    railBeams.push(beam)
+  }
+}
+
+// Hierba a los lados de la carretera y árboles que se reciclan
+function createScenery() {
+  grassGeo = new THREE.PlaneGeometry(40, 300)
+  grassMat = new THREE.MeshStandardMaterial({ color: 0x4caf50 })
+  for (const side of [-1, 1]) {
+    const grass = new THREE.Mesh(grassGeo, grassMat)
+    grass.rotation.x = -Math.PI / 2
+    grass.position.set(side * (ROAD_HALF_WIDTH + 20), -0.01, -140)
+    scene.add(grass)
+    grassMeshes.push(grass)
+  }
+
+  treeTrunkGeo = new THREE.CylinderGeometry(0.2, 0.25, 1.2, 8)
+  treeFoliageGeo = new THREE.ConeGeometry(0.9, 2.2, 8)
+  treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4c41 })
+  treeFoliageMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32 })
+
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < TREE_COUNT; i++) {
+      const tree = new THREE.Group()
+      const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat)
+      trunk.position.y = 0.6
+      const foliage = new THREE.Mesh(treeFoliageGeo, treeFoliageMat)
+      foliage.position.y = 1.9
+      tree.add(trunk, foliage)
+      // Distancia al borde algo distinta en cada árbol, para que no parezca una fila perfecta
+      const offset = THREE.MathUtils.randFloat(0, 3)
+      tree.position.set(side * (ROAD_HALF_WIDTH + 4 + offset), 0, -i * TREE_SPACING)
+      scene.add(tree)
+      trees.push(tree)
+    }
+  }
+}
+
+// Recicla postes y árboles, y mueve la hierba y las barras con el coche
+function updateRails() {
+  const total = RAIL_POST_COUNT * RAIL_POST_SPACING
+  for (const post of railPosts) {
+    if (post.position.z > player.position.z + 10) post.position.z -= total
+  }
+  for (const beam of railBeams) {
+    beam.position.z = player.position.z - 140
+  }
+}
+
+function updateScenery() {
+  const treeTotal = TREE_COUNT * TREE_SPACING
+  for (const tree of trees) {
+    if (tree.position.z > player.position.z + 10) tree.position.z -= treeTotal
+  }
+  for (const grass of grassMeshes) {
+    grass.position.z = player.position.z - 140
+  }
+}
+
 // ---------- Modelos ----------
 // Coche sencillo hecho con cajas. Su origen está a altura CAR_Y
 function createCar() {
   const car = new THREE.Group()
 
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 0.5, 2),
-    new THREE.MeshStandardMaterial({ color: 0xe53935 })
-  )
+  // Carrocería principal
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe53935, metalness: 0.3, roughness: 0.4 })
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.5, 2), bodyMat)
+  car.add(body)
 
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 0.45, 1),
-    new THREE.MeshStandardMaterial({ color: 0x90caf9 })
-  )
+  // Cabina con cristales oscuros
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, metalness: 0.8, roughness: 0.1 })
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 1.0), glassMat)
   cabin.position.set(0, 0.42, -0.1)
+  car.add(cabin)
 
-  car.add(body, cabin)
+  // Faros delanteros (el coche va hacia -Z)
+  const lightGeo = new THREE.BoxGeometry(0.3, 0.12, 0.05)
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffcc, emissive: 0xffff88 })
+  for (const x of [-0.4, 0.4]) {
+    const light = new THREE.Mesh(lightGeo, headMat)
+    light.position.set(x, 0.05, -1.02)
+    car.add(light)
+  }
 
-  // Ruedas del coche, apoyadas en el suelo
-  const carWheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12)
-  carWheelGeo.rotateZ(Math.PI / 2)
-  const carWheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
+  // Luces traseras (hacia +Z)
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff0000, emissive: 0x550000 })
+  for (const x of [-0.4, 0.4]) {
+    const tail = new THREE.Mesh(lightGeo, tailMat)
+    tail.position.set(x, 0.05, 1.02)
+    car.add(tail)
+  }
 
+  // Alerón trasero
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.3), bodyMat)
+  spoiler.position.set(0, 0.3, 0.9)
+  car.add(spoiler)
+
+  // Ruedas, apoyadas en el suelo
+  const wheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12)
+  wheelGeo.rotateZ(Math.PI / 2)
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 })
   for (const [x, z] of [[-0.6, -0.7], [0.6, -0.7], [-0.6, 0.7], [0.6, 0.7]]) {
-    const wheel = new THREE.Mesh(carWheelGeo, carWheelMat)
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat)
     wheel.position.set(x, -0.25, z)
     car.add(wheel)
   }
@@ -198,28 +329,49 @@ function createCar() {
 function createCyclist() {
   const group = new THREE.Group()
 
-  // Dos ruedas, una delante y otra detrás
+  // Ruedas, delante y detrás
   for (const z of [-0.5, 0.5]) {
     const wheel = new THREE.Mesh(wheelGeo, wheelMat)
     wheel.position.set(0, -0.45, z)
     group.add(wheel)
   }
 
-  // Cuadro de la bici
-  const frame = new THREE.Mesh(frameGeo, frameMat)
-  frame.position.set(0, -0.25, 0)
+  // Cuadro: tubo superior e inferior, potencia, manillar y sillín
+  const topTube = new THREE.Mesh(bikeTubeGeo, bikeTubeMat)
+  topTube.position.set(0, -0.12, -0.1)
+  const downTube = new THREE.Mesh(bikeTubeGeo, bikeTubeMat)
+  downTube.position.set(0, -0.3, -0.1)
+  downTube.rotation.x = 0.4
+  const stem = new THREE.Mesh(bikeStemGeo, bikeTubeMat)
+  stem.position.set(0, -0.02, -0.42)
+  const bar = new THREE.Mesh(bikeBarGeo, bikeTubeMat)
+  bar.position.set(0, 0.06, -0.42)
+  const seat = new THREE.Mesh(bikeSeatGeo, bikeTubeMat)
+  seat.position.set(0, -0.1, 0.2)
+  const seatPost = new THREE.Mesh(bikeStemGeo, bikeTubeMat)
+  seatPost.position.set(0, -0.2, 0.2)
+  group.add(topTube, downTube, stem, bar, seat, seatPost)
 
-  // Cuerpo del ciclista, con un color al azar
-  const rider = new THREE.Mesh(riderGeo, riderMats[Math.floor(Math.random() * riderMats.length)])
-  rider.position.set(0, 0.2, 0)
-
-  // Cabeza encima del cuerpo
+  // Ciclista: torso inclinado hacia delante, cabeza, brazos y piernas
+  const torsoMat = riderMats[Math.floor(Math.random() * riderMats.length)]
+  const torso = new THREE.Mesh(bikeTorsoGeo, torsoMat)
+  torso.position.set(0, 0.22, -0.1)
+  torso.rotation.x = 0.7
   const head = new THREE.Mesh(headGeo, skinMat)
-  head.position.set(0, 0.7, 0)
+  head.position.set(0, 0.62, -0.28)
+  group.add(torso, head)
 
-  group.add(frame, rider, head)
+  for (const x of [-0.17, 0.17]) {
+    const arm = new THREE.Mesh(bikeArmGeo, skinMat)
+    arm.position.set(x, 0.12, -0.3)
+    arm.rotation.x = -0.9
+    const leg = new THREE.Mesh(bikeLegGeo, bikeDarkMat)
+    leg.position.set(x * 0.7, -0.22, 0.05)
+    leg.rotation.x = 0.4
+    group.add(arm, leg)
+  }
 
-  // Cada ciclista va a su propia velocidad, aleatoria dentro del rango
+  // Velocidad propia del ciclista
   group.userData.speed = THREE.MathUtils.randFloat(CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED)
   return group
 }
@@ -316,6 +468,8 @@ function update(dt) {
   // 6. Inclinación al girar
   player.rotation.z = -lateralSpeed * 0.03
   updateRoadMarks ()
+  updateRails()
+  updateScenery()
 
   // 7. Aparición de ciclistas. Pasado un minuto, aparecen el doble de seguidos
   spawnTimer -= dt
@@ -451,6 +605,25 @@ onBeforeUnmount(() => {
   skinMat.dispose()
   coinMat.dispose()
   riderMats.forEach(m => m.dispose())
+
+  railPostGeo.dispose()
+  railBeamGeo.dispose()
+  railMat.dispose()
+  grassGeo.dispose()
+  grassMat.dispose()
+  treeTrunkGeo.dispose()
+  treeFoliageGeo.dispose()
+  treeTrunkMat.dispose()
+  treeFoliageMat.dispose()
+  bikeTubeGeo.dispose()
+  bikeStemGeo.dispose()
+  bikeBarGeo.dispose()
+  bikeSeatGeo.dispose()
+  bikeTorsoGeo.dispose()
+  bikeArmGeo.dispose()
+  bikeLegGeo.dispose()
+  bikeTubeMat.dispose()
+  bikeDarkMat.dispose()
 
   renderer.dispose()
   renderer.domElement.remove()
