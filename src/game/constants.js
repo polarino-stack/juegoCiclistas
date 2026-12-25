@@ -29,3 +29,6 @@ export const ROAD_MARK_COUNT = 30 // rayas por línea (30 x 10 = 300 unidades de
 // --------- Vidas --------
 export const MAX_LIVES = 3 // vidas al empezar
 export const INVULNERABLE_TIME = 1.5 // segundos sin recibir daño después de un choque
+
+// -------- Corazones -------
+export const HEART_CHANCE = 0.15 //probabilidad de que aparezca un corazón con cada ciclista

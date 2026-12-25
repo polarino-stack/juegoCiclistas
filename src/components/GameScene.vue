@@ -6,7 +6,7 @@ import {
   CAR_MAX_SPEED, CAR_ACCELERATION, CAR_BRAKE_FORCE, CAR_ROLLING_FRICTION,
   CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED,
   CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED, CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX,
-  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT, MAX_LIVES, INVULNERABLE_TIME
+  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT, MAX_LIVES, INVULNERABLE_TIME, HEART_CHANCE
 } from '../game/constants.js'
 import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
@@ -65,6 +65,7 @@ let bikeTubeMat, bikeDarkMat
 // Materiales y geometrías compartidos (se crean una sola vez para no gastar memoria)
 let wheelGeo, frameGeo, riderGeo, headGeo, coinGeo
 let wheelMat, frameMat, skinMat, coinMat
+let heartGeo, heartMat
 let riderMats = []
 
 // Teclas pulsadas en este momento
@@ -83,6 +84,7 @@ let invulnerableTimer = 0 // cuenta atrás de la invulnerabilidad tras un choque
 let scoreValue = 0     // puntuación exacta; la pantalla muestra la parte entera
 const cyclists = []
 const coins = []
+const hearts = []
 
 // ---------- Inicialización ----------
 function init() {
@@ -150,6 +152,10 @@ function createAssets() {
   coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 16)
   coinGeo.rotateX(Math.PI / 2)
   coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x553300 })
+
+  // Corazón: una esfera roja con un poco de brillo
+  heartGeo = new THREE.SphereGeometry(0.3, 12, 8)
+  heartMat = new THREE.MeshStandardMaterial({ color: 0xff2d55, emissive: 0x551122})
 
   // Piezas de la bici y del ciclista
   bikeTubeGeo = new THREE.BoxGeometry(0.06, 0.06, 0.7)
@@ -415,6 +421,13 @@ function spawnCoin() {
   coins.push(coin)
 }
 
+function spawnHeart() {
+  const heart = new THREE.Mesh(heartGeo, heartMat)
+  heart.position.set(randomLane() * LANE_WIDTH, COIN_Y, player.position.z - SPAWN_AHEAD)
+  scene.add(heart)
+  hearts.push(heart)
+}
+
 // Colisión entre dos cajas: se tocan si se solapan en X, Y y Z a la vez
 function overlaps(a, boxA, b, boxB) {
   return (
@@ -476,6 +489,7 @@ function update(dt) {
   if (spawnTimer <= 0) {
     spawnCyclist()
     if (Math.random() < COIN_CHANCE) spawnCoin()
+    if (Math.random() < HEART_CHANCE) spawnHeart()
     const difficulty = Math.min(1, gameTime / 60) // va de 0 a 1 durante el primer minuto
     spawnTimer = THREE.MathUtils.randFloat(CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX) * (1 - 0.5 * difficulty)
   }
@@ -506,6 +520,21 @@ function update(dt) {
       coins.splice(i, 1)
       coinsCollected.value++
       scoreValue += COIN_POINTS
+    }
+  }
+
+  // 9b. Corazones: suman una vida, sin pasar del máximo
+  for (let i = hearts.length - i; i >= 0; i--) {
+    const heart = hearts[i]
+    if (heart.position.z > player.position.z + 5) {
+      // Ya quedó detrás del coche: lo quitamos
+      scene.remove(heart)
+      hearts.splice(i, 1)
+    } else if (overlaps(player.position, CAR_HALF, heart.position, COIN_HALF)) {
+      // El coche lo ha tocado: lo quitamos y sumamos una vida
+      scene.remove(heart)
+      hearts.splice(i, 1)
+      lives.value = Math.min(MAX_LIVES, lives.value + 1)
     }
   }
 
@@ -547,6 +576,7 @@ function clearObjects(list) {
 function restart() {
   clearObjects(cyclists)
   clearObjects(coins)
+  clearObjects(hearts)
 
   player.position.set(0, CAR_Y, 0)
   player.rotation.z = 0
@@ -595,6 +625,8 @@ onBeforeUnmount(() => {
   clearObjects(cyclists)
   clearObjects(coins)
 
+  clearObjects(hearts)
+
   wheelGeo.dispose()
   frameGeo.dispose()
   riderGeo.dispose()
@@ -627,6 +659,9 @@ onBeforeUnmount(() => {
 
   renderer.dispose()
   renderer.domElement.remove()
+
+  heartGeo.dispose()
+  heartMat.dispose()
 })
 </script>
 
