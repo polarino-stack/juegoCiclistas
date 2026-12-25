@@ -524,7 +524,7 @@ function update(dt) {
   }
 
   // 9b. Corazones: suman una vida, sin pasar del máximo
-  for (let i = hearts.length - i; i >= 0; i--) {
+  for (let i = hearts.length - 1; i >= 0; i--) {
     const heart = hearts[i]
     if (heart.position.z > player.position.z + 5) {
       // Ya quedó detrás del coche: lo quitamos
