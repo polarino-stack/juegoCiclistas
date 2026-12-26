@@ -1,3 +1,8 @@
+<script setup>
+// Avisos que esta pantalla envía a App.vue cuando se pulsa un botón
+const emit = defineEmits(['empezar', 'como-jugar', 'ranking'])
+</script>
+
 <template>
   <div class="inicio">
     <div class="card">
@@ -22,8 +27,9 @@
       </section>
 
       <div class="botones">
-        <button class="boton-principal">Empezar</button>
-        <button class="boton-secundario">Mejores puntuaciones</button>
+        <button class="boton-principal" @click="emit('empezar')">Empezar</button>
+        <button class="boton-secundario" @click="emit('como-jugar')">Cómo jugar</button>
+        <button class="boton-secundario" @click="emit('ranking')">Mejores puntuaciones</button>
       </div>
     </div>
   </div>
