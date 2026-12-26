@@ -557,7 +557,7 @@ function update(dt) {
   }
 
   // 9c. Escudos: el coche lo recoge y queda protegido unos segundos
-  for (let i = shield.length - 1; i >= 0; i--) {
+  for (let i = shields.length - 1; i >= 0; i--) {
     const shield = shields[i]
     if (shield.position.z > player.position.z + 5) {
       scene.remove(shield)
