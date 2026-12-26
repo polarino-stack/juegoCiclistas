@@ -32,3 +32,7 @@ export const INVULNERABLE_TIME = 1.5 // segundos sin recibir daño después de u
 
 // -------- Corazones -------
 export const HEART_CHANCE = 0.15 //probabilidad de que aparezca un corazón con cada ciclista
+
+// Escudo: power-up que protege de un choque durante unos segundos
+export const SHIELD_CHANCE = 0.08 // probabilidad de que aparezca uno en cada spawn
+export const SHIELD_DURATION = 5 // segundos que dura el escudo

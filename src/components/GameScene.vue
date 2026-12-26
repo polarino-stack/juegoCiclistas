@@ -6,7 +6,8 @@ import {
   CAR_MAX_SPEED, CAR_ACCELERATION, CAR_BRAKE_FORCE, CAR_ROLLING_FRICTION,
   CAR_STEER_FORCE, CAR_LATERAL_DAMPING, CAR_MAX_LATERAL_SPEED,
   CYCLIST_MIN_SPEED, CYCLIST_MAX_SPEED, CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX,
-  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT, MAX_LIVES, INVULNERABLE_TIME, HEART_CHANCE
+  COIN_POINTS, COIN_CHANCE, ROAD_MARK_SPACING, ROAD_MARK_COUNT, MAX_LIVES, INVULNERABLE_TIME,
+  HEART_CHANCE, SHIELD_CHANCE, SHIELD_DURATION
 } from '../game/constants.js'
 import { loadRecord, saveRecord } from '../composables/useRecords.js'
 
@@ -66,6 +67,7 @@ let bikeTubeMat, bikeDarkMat
 let wheelGeo, frameGeo, riderGeo, headGeo, coinGeo
 let wheelMat, frameMat, skinMat, coinMat
 let heartGeo, heartMat
+let shieldGeo, shieldMat
 let riderMats = []
 
 // Teclas pulsadas en este momento
@@ -81,10 +83,12 @@ let lateralSpeed = 0   // velocidad hacia los lados
 let gameTime = 0       // segundos de partida
 let spawnTimer = 0     // cuenta atrás hasta el próximo ciclista
 let invulnerableTimer = 0 // cuenta atrás de la invulnerabilidad tras un choque
+let shieldTimer = 0 // cuenta atrás de invulnerabilidad con escudo
 let scoreValue = 0     // puntuación exacta; la pantalla muestra la parte entera
 const cyclists = []
 const coins = []
 const hearts = []
+const shields = []
 
 // ---------- Inicialización ----------
 function init() {
@@ -155,7 +159,11 @@ function createAssets() {
 
   // Corazón: una esfera roja con un poco de brillo
   heartGeo = new THREE.SphereGeometry(0.3, 12, 8)
-  heartMat = new THREE.MeshStandardMaterial({ color: 0xff2d55, emissive: 0x551122})
+  heartMat = new THREE.MeshStandardMaterial({ color: 0xff2d55, emissive: 0x551122 })
+
+  // Figura de diamante que así se destingue de las demas figuras
+  shieldGeo = new THREE.OctahedronGeometry(0.35)
+  shieldMat = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x004455 })
 
   // Piezas de la bici y del ciclista
   bikeTubeGeo = new THREE.BoxGeometry(0.06, 0.06, 0.7)
@@ -428,6 +436,14 @@ function spawnHeart() {
   hearts.push(heart)
 }
 
+// Función casi identica a la de los corazones pero para los escudos
+function spawnShield() {
+  const shield = new THREE.Mesh(shieldGeo, shieldMat)
+  shield.position.set(randomLane() * LANE_WIDTH, COIN_Y, player.position.z - SPAWN_AHEAD)
+  scene.add(shield)
+  shields.push(shield)
+}
+
 // Colisión entre dos cajas: se tocan si se solapan en X, Y y Z a la vez
 function overlaps(a, boxA, b, boxB) {
   return (
@@ -443,6 +459,7 @@ function update(dt) {
 
   // Cuenta atrás de la invulnerabilidad y parpadeo del coche mientras durante
   invulnerableTimer = Math.max(0, invulnerableTimer - dt)
+  shieldTimer = Math.max(0, shieldTimer - dt)
   player.visible = invulnerableTimer <= 0 || Math.floor(invulnerableTimer * 10) % 2 === 0
 
   // 1. Pedales
@@ -490,6 +507,7 @@ function update(dt) {
     spawnCyclist()
     if (Math.random() < COIN_CHANCE) spawnCoin()
     if (Math.random() < HEART_CHANCE) spawnHeart()
+    if (Math.random() < SHIELD_CHANCE) spawnShield()
     const difficulty = Math.min(1, gameTime / 60) // va de 0 a 1 durante el primer minuto
     spawnTimer = THREE.MathUtils.randFloat(CYCLIST_SPAWN_MIN, CYCLIST_SPAWN_MAX) * (1 - 0.5 * difficulty)
   }
@@ -503,7 +521,7 @@ function update(dt) {
       // Lo hemos dejado atrás o está demasiado lejos delante: lo quitamos
       scene.remove(cyclist)
       cyclists.splice(i, 1)
-    } else if (overlaps(player.position, CAR_HALF, cyclist.position, CYCLIST_HALF) && invulnerableTimer <= 0) {
+    } else if (overlaps(player.position, CAR_HALF, cyclist.position, CYCLIST_HALF) && invulnerableTimer <= 0 && shieldTimer <= 0) {
         loseLife()
         if (gameOver.value) return // si no quedan vidas, paramos aquí
     }
@@ -535,6 +553,19 @@ function update(dt) {
       scene.remove(heart)
       hearts.splice(i, 1)
       lives.value = Math.min(MAX_LIVES, lives.value + 1)
+    }
+  }
+
+  // 9c. Escudos: el coche lo recoge y queda protegido unos segundos
+  for (let i = shield.length - 1; i >= 0; i--) {
+    const shield = shields[i]
+    if (shield.position.z > player.position.z + 5) {
+      scene.remove(shield)
+      shields.splice(i, 1)
+    } else if (overlaps(player.position, CAR_HALF, shield.position, COIN_HALF)) {
+      scene.remove(shield)
+      shields.splice(i, 1)
+      shieldTimer = SHIELD_DURATION
     }
   }
 
@@ -577,6 +608,7 @@ function restart() {
   clearObjects(cyclists)
   clearObjects(coins)
   clearObjects(hearts)
+  clearObjects(shields)
 
   player.position.set(0, CAR_Y, 0)
   player.rotation.z = 0
@@ -591,6 +623,7 @@ function restart() {
 
   lives.value = MAX_LIVES
   invulnerableTimer = 0
+  shieldTimer = 0
   player.visible = true
 
   gameOver.value = false
@@ -662,6 +695,9 @@ onBeforeUnmount(() => {
 
   heartGeo.dispose()
   heartMat.dispose()
+
+  shieldGeo.dispose()
+  shieldMat.dispose()
 })
 </script>
 
